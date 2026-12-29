@@ -1,0 +1,8 @@
+{
+  "_readme": "Community additions, merged into the sim at load time. No Python needed: edit this file, run `node tools/validate.mjs`, open a pull request. Coordinates are latitude/longitude (right-click a spot on openstreetmap.org and choose 'Show address', or copy them from any map app). See docs/EDITING_DATA.md.",
+  "uf": {
+    "places": [],
+    "startPoints": [],
+    "buildingNotes": []
+  }
+}
