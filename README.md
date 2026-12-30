@@ -8,7 +8,7 @@ Walk the University of Florida campus in 3D before your first day. It runs in th
 
 ## What it does
 
-- **Walk or drive the real campus.** 3,600 buildings with real footprints, plus roads, paths, trees, parking lots and bus stops from the Stadium to Lake Alice, Midtown, Sorority Row and UF Health.
+- **Walk or drive the real campus.** 3,600 buildings with real footprints, roofs and heights measured from the air for most of them, 27,000 trees where they really stand, plus roads, paths, parking lots and bus stops from the Stadium to Lake Alice, Midtown, Sorority Row and UF Health.
 - **Find a place.** Search by name or building code (`LIT`, `MSL`, `CSE`), then follow the blue line.
 - **My classes.** Add classes by period, building and room, or import an `.ics` file. The sim shows the walk between back-to-back classes and warns you when 15 minutes is not enough.
 - **Buses.** Next scheduled RTS departures at the stops near you, Campus Connector frequencies, route maps, and a one-ride option when it beats walking. Times are scheduled, not live.
@@ -62,6 +62,7 @@ Based on [UniMelb Campus Sim](https://github.com/Git-Ganesh123/UnimelbGuide) by 
 
 > Required Notice: Copyright (c) 2026 Ganesh (https://github.com/Git-Ganesh123/UnimelbGuide)
 
+- Building heights, roofs and tree positions measured from the State of Florida's 2018 aerial lidar survey, hosted by the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) (public domain). Buildings newer than that have estimated heights.
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL), via [Overture Maps](https://overturemaps.org), which also supplies places under CDLA Permissive 2.0.
 - Building codes, parking zones and campus services from UF's public [campus map](https://campusmap.ufl.edu/).
 - Permit rules and Campus Connector details from [UF Transportation and Parking Services](https://taps.ufl.edu/).

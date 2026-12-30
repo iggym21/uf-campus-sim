@@ -88,7 +88,8 @@ GREEK = dict(zip('ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ', 'Alpha Beta
 RENAME = {'Building #%d' % i: 'Honors Village Building %d' % i for i in range(1, 6)}
 RENAME.update({'Antevy Hall': 'Antevy Hall (Architecture)', 'Swiming & Diving Complex': "O'Connell Center Pool", 'Exactech Arena': "Exactech Arena (O'Connell Center)",
                '1329 Building UF Health': '1329 Building (UF Health)', 'HPNP Building': 'HPNP Building (Health Professions, Nursing, Pharmacy)',
-               'CMS Building B': 'CMS Building B'})
+               'Beaty Tower A': 'Beaty Towers West', 'Beaty Tower B': 'Beaty Towers East', 'Beaty Storage Bulding': 'Beaty Storage Building',
+               'Beaty Towers': 'Bus Shelter at Beaty Towers', 'Honors Village Building 5': 'Honors Village Learning Commons'})
 
 
 def map_name(x):

@@ -40,7 +40,7 @@ $('#stage').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog('#cfe8fb', 300, 1700);
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.15, 6000);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.15, 6000);
 camera.position.set(300, 200, 300);
 
 // Sky: stylised gradient dome; Gainesville's sun sits to the south
@@ -735,17 +735,17 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') $('#btnDrive').click();
   if (e.code === 'Escape') { if (Object.keys(PANELS).some((id) => !$('#' + id).hidden)) closePanels(); else openMenu(); }
 });
-// walking speed multiplier (saved between visits)
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
-state.speedMul = (() => { const v = parseFloat(localStorage.getItem('walkSpeed')); return SPEEDS.includes(v) ? v : 1; })();
+// walking pace against real life: 1× is about 3 mph, so distances feel as long as they are
+const SPEEDS = [1, 1.5, 2, 3, 4, 6, 8];
+state.speedMul = (() => { const v = parseFloat(localStorage.getItem('walkPace')); return SPEEDS.includes(v) ? v : 2; })();
 function setSpeed(step) {
   const i = Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(state.speedMul) + step));
   state.speedMul = SPEEDS[i];
-  try { localStorage.setItem('walkSpeed', String(state.speedMul)); } catch (e) { /* private mode */ }
+  try { localStorage.setItem('walkPace', String(state.speedMul)); } catch (e) { /* private mode */ }
   $('#spdVal').textContent = state.speedMul + '×';
   $('#spdDown').disabled = i === 0;
   $('#spdUp').disabled = i === SPEEDS.length - 1;
-  if (step) toast('Walk speed ' + state.speedMul + '×');
+  if (step) toast(state.speedMul === 1 ? 'Real walking pace' : state.speedMul + '× real walking pace');
 }
 setSpeed(0);
 $('#spdDown').onclick = () => setSpeed(-1);
@@ -824,7 +824,7 @@ function updatePlayer(dt) {
   if (joy.id !== null) { f = -joy.y; s = joy.x; }
   const mag = Math.min(1, Math.hypot(f, s));
   const running = keys.has('run') || state.run;
-  const target = mag * (running ? 7.5 : 3.4) * state.speedMul * (state.driving ? 2.2 : 1);
+  const target = mag * (running ? 3 : 1.34) * state.speedMul * (state.driving ? 2.8 : 1);
   state.speed += (target - state.speed) * Math.min(1, dt * 10);
   if (mag > 0.05 && !state.hasMoved) {
     state.hasMoved = true;

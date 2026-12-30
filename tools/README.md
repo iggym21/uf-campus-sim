@@ -7,7 +7,7 @@ You only need this to refresh the map or the bus timetable. For adding a place, 
 **1. Overture Maps** (buildings, roads, trees and shops, derived mostly from OpenStreetMap). The release date is near the top of `fetch_overture.py`; old releases are removed after a while, so change it to a current one.
 
 ```bash
-mkdir -p raw uf gtfs
+mkdir -p raw uf gtfs lidar
 for t in building:buildings segment:transportation land_use:base water:base land:base infrastructure:base place:places address:addresses; do
   python3 tools/fetch_overture.py "${t#*:}" "${t%:*}" "raw/${t%:*}.parquet"
 done
@@ -17,10 +17,12 @@ done
 
 **3. RTS schedule.** Download the GTFS zip from [go-rts.com/rts-data](https://go-rts.com/rts-data/) and unzip it into `gtfs/`.
 
-**4. Build and check.**
+**4. Heights, roofs and trees.** `add_lidar.py` downloads the 2018 aerial survey itself (about 660 MB, first run only) into `lidar/`. It also needs `numpy`, `scipy`, `rasterio`, `laspy` and `lazrs`. Buildings finished after 2018 are not in the survey; set their heights in `NEWER` near the top of the script.
+
+**5. Build and check.**
 
 ```bash
-sh tools/build.sh raw uf gtfs
+sh tools/build.sh raw uf gtfs lidar
 node tools/validate.mjs
 ```
 

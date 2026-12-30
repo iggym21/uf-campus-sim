@@ -134,6 +134,10 @@ function reverseRing(r) {
 }
 
 // Well-known buildings get hand-drawn facades (name prefix -> style).
+// Places people steer by: labelled from far away
+const MAJOR = /^(Century Tower|Ben Hill Griffin|Exactech|Marston Science|Library West|Smathers Library|University Auditorium|Turlington Hall|J\. Wayne Reitz|The Hub$|Malachowsky|Beaty Towers|Broward (Hall|Dining)|Honors Village Learning|Tigert|Norman Hall|Heavener Hall|Criser|Student Recreation|Southwest Recreation|Newell Hall|Little Hall$|Weil Hall|Computer Sciences|Gator Corner|Hume Hall|Harn Museum|Phillips Center|Powell Hall|Student Health Care|UF Health Shands Hosp|Baughman|Communicore|Weimer Hall|Rawlings Hall|Bat House)/;
+// real, but nobody is looking for them
+const MINOR = /storage|substation|cooling|chilled|chiller|service building|bus shelter|compressor|power supply|equipment|generator|fiber hut|greenhouse|shed\b|trailer|clarifier|waste|pump|utility|hangar|infrastructure|construction yard|barn\b/i;
 const LANDMARKS = [
   [/^(Bryan Hall|Peabody|Keene-Flint|Griffin-Floyd|Anderson Hall|Smathers Library|Newell Hall|Rolfs|Leigh Hall|Walker Hall|Dauer|Ustler|Florida Gym|Matherly|University Auditorium|Student Infirmary|Norman (Hall|Gym)|Buckman|Thomas Hall|Sledd|Fletcher|Murphree|Tigert|Heavener Hall|Hough Hall|Stuzin|Gerson|Benton|Pugh|Farrior|Newins|Scott Family|Criser Hall|Mallory|Yulee|Reid Hall|Broward Hall|North Hall|Weaver|Tolbert|Riker|East Hall|Graham Hall|Simpson|Trusler)/i, 'collegiate'],
   [/^(Weil Hall|Williamson|McCarty Hall|Little Hall$|Turlington|Carleton|J\. Wayne Reitz|Rhines|Rinker|Weimer|Music Building|Marston|Library West|Grinter|Frazier|Reed Lab|Sisler|Bartram|Carr Hall|Fine Arts|Materials Eng|MAE-|Food Science|Bruton|105 Class|Jennings|Hume|Lakeside|Springs|Keys|Larsen|Benton|New Engineering|Black Hall)/i, 'midbrick'],
@@ -149,31 +153,21 @@ const COLORS = [
   [/^Baughman Center/i, '#a77b4d'], [/^UF Bookstore/i, '#b0634a'],
 ];
 
-// Pitched roof with hipped ends over a roughly rectangular footprint. Returns false when the
-// shape is not close enough to a rectangle, so the caller can fall back to a flat roof.
-function addHip(acc, p, y, color, maxRise) {
-  const n = p.length / 2;
-  let best = 0, a = 0;
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n, dx = p[j * 2] - p[i * 2], dz = p[j * 2 + 1] - p[i * 2 + 1], d = dx * dx + dz * dz; if (d > best) { best = d; a = Math.atan2(dz, dx); } }
-  const c = Math.cos(a), s = Math.sin(a);
-  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-  for (let i = 0; i < n; i++) { const u = p[i * 2] * c + p[i * 2 + 1] * s, v = -p[i * 2] * s + p[i * 2 + 1] * c; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
-  if (ringArea(p) < (u1 - u0) * (v1 - v0) * 0.8) return false;
-  if (v1 - v0 > u1 - u0) { [u0, u1, v0, v1] = [v0, v1, -u1, -u0]; a += Math.PI / 2; }
-  const cc = Math.cos(a), ss = Math.sin(a), O = 0.45;
-  u0 -= O; u1 += O; v0 -= O; v1 += O;
-  const hw = (v1 - v0) / 2, rise = Math.min(maxRise, hw * 0.6), vm = (v0 + v1) / 2, r0 = u0 + hw, r1 = u1 - hw;
-  const P = (u, v, h) => [u * cc - v * ss, h, u * ss + v * cc];
-  const A = P(u0, v0, y), Bp = P(u1, v0, y), Cp = P(u1, v1, y), D = P(u0, v1, y), E = P(r0, vm, y + rise), F = P(r1, vm, y + rise);
-  const tri = (q, r, t, up = true) => {
-    const e = [r[0] - q[0], r[1] - q[1], r[2] - q[2]], f = [t[0] - q[0], t[1] - q[1], t[2] - q[2]];
-    let N = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-    if ((N[1] < 0) === up) { [r, t] = [t, r]; N = N.map((k) => -k); }
-    const l = Math.hypot(...N) || 1;
-    for (const k of [q, r, t]) { acc.p.push(...k); acc.n.push(N[0] / l, N[1] / l, N[2] / l); acc.uv.push(k[0] / 6, k[2] / 6); acc.c.push(color.r, color.g, color.b); }
-  };
-  tri(A, Bp, F); tri(A, F, E); tri(D, Cp, F); tri(D, F, E); tri(A, D, E); tri(Bp, Cp, F);
-  tri(A, Bp, Cp, false); tri(A, Cp, D, false); // eaves, seen from below
+// Pitched roof from measured data: slopes up from the walls to one or more inner outlines
+function addPitched(acc, outer, tops, y, rise, color) {
+  const o = toVec2(offsetRing(outer, 0.35)), hs = tops.map(toVec2);
+  let tris;
+  try { tris = THREE.ShapeUtils.triangulateShape(o, hs); } catch (e) { return false; }
+  const all = o.concat(...hs), Y = (i) => (i < o.length ? y : y + rise);
+  for (let [a, b, c] of tris) {
+    const A = all[a], B = all[b], D = all[c];
+    const ux = B.x - A.x, uy = Y(b) - Y(a), uz = B.y - A.y, vx = D.x - A.x, vy = Y(c) - Y(a), vz = D.y - A.y;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    if (ny < 0) { [b, c] = [c, b]; nx = -nx; ny = -ny; nz = -nz; }
+    const l = Math.hypot(nx, ny, nz) || 1;
+    for (const i of [a, b, c]) { const v = all[i]; acc.p.push(v.x, Y(i), v.y); acc.n.push(nx / l, ny / l, nz / l); acc.uv.push(v.x / 6, v.y / 6); acc.c.push(color.r, color.g, color.b); }
+  }
+  for (const t of tops) addCap(acc, t, null, y + rise, 6, color);
   return true;
 }
 
@@ -433,11 +427,21 @@ export class World {
         addWalls((ch.walls[style] ||= new Acc()), b.p, wy0, h, wc, uOff, 7, 0, !gf);
         for (const hole of b.o || []) addWalls(ch.walls[style], hole, wy0, h, wc, uOff, 7, 0, !gf);
         const old = lm && lm[1] === 'collegiate';
-        const house = !lm && h < 10 && !b.o && b.p.length <= 28 && (b.k === 'res' || b.k === 'gen') && ringArea(b.p) < 650;
-        const pitched = (old || house) && !b.o && addHip(ch.roof, b.p, h, old ? new THREE.Color('#a24e35') : roofCol, old ? 6.5 : 3.2);
-        if (!pitched) addCap(ch.roof, b.p, b.o, h, 6, old ? new THREE.Color('#9a5a45') : roofCol);
+        const tile = new THREE.Color(old ? '#a24e35' : roofCol), deck = old ? new THREE.Color('#9a5a45') : roofCol;
+        const pitched = !!b.rf && addPitched(ch.roof, b.p, b.rf, h, b.rr, tile);
+        if (!pitched) addCap(ch.roof, b.p, b.o, h, 6, deck);
+        // measured wings and towers standing on the lowest roof
+        for (const t of b.t || []) {
+          for (const rg of [t.p, ...(t.o || [])]) addWalls(ch.walls[style], rg, t.m, t.h, wc, uOff, 7, 0, false);
+          if (t.rf && addPitched(ch.roof, t.p, t.rf, t.h, t.rr, tile)) continue;
+          addCap(ch.roof, t.p, t.o, t.h, 6, deck);
+          const cc = lm ? new THREE.Color('#e7dfcf') : col.clone().lerp(WHITE, 0.45), off = offsetRing(t.p, 0.2);
+          addWalls(ch.roof, off, t.h - 0.4, t.h + 0.45, cc, 0, 7, 0, false);
+          addWalls(ch.roof, reverseRing(t.p), t.h, t.h + 0.45, cc.clone().multiplyScalar(0.8), 0, 7, 0, false);
+          addCap(ch.roof, off, [t.p], t.h + 0.45, 6, cc);
+        }
         // cornice / parapet: a slightly projecting band with a capping
-        if (!pitched && h >= 6 && b.p.length <= 400) {
+        if (!pitched && !b.t && h >= 6 && b.p.length <= 400) {
           const cc = (lm ? new THREE.Color('#e7dfcf') : col.clone().lerp(WHITE, 0.45));
           const off = offsetRing(b.p, h > 20 ? 0.32 : 0.22);
           const top = h + (h > 20 ? 0.7 : 0.45);
@@ -457,7 +461,7 @@ export class World {
           }
         }
       }
-      this.bInfo.push({ cx, cz, h: Math.max(h, b.h) });
+      this.bInfo.push({ cx, cz, h: Math.max(h, b.h, ...(b.t || []).map((t) => t.h)) });
       if (b.n) this.named.push(i);
       if (i % 800 === 0) { progress(0.35 + 0.35 * (i / d.buildings.length), 'Raising buildings'); await tick(); }
     }
@@ -531,51 +535,17 @@ export class World {
 
   buildTrees() {
     const d = this.data;
-    const pts = d.trees.slice();
-    // A light scatter of extra trees on large lawns (mapped woods are already filled in the data)
-    const r = rng(99);
-    let budget = this.mobile ? 500 : 1500;
-    for (const a of this.greens) {
-      const area = ringArea(a.p);
-      if (area < 1200) continue;
-      let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
-      for (let i = 0; i < a.p.length; i += 2) {
-        minx = Math.min(minx, a.p[i]); maxx = Math.max(maxx, a.p[i]);
-        minz = Math.min(minz, a.p[i + 1]); maxz = Math.max(maxz, a.p[i + 1]);
-      }
-      let want = Math.min(40, Math.floor(area / 1600));
-      for (let t = 0; t < want * 3 && want > 0 && budget > 0; t++) {
-        const x = minx + r() * (maxx - minx), z = minz + r() * (maxz - minz);
-        if (!pointInRing(x, z, a.p)) continue;
-        if ((a.o || []).some((h) => pointInRing(x, z, h))) continue;
-        if (this.hitsBuilding(x, z, 3)) continue;
-        pts.push(x, z); want--; budget--;
-      }
-    }
-    // The historic core is shaded by oaks that OpenStreetMap mostly leaves out, so its lawns get
-    // more, kept apart from each other. These stand for the shade there, not for single real trees.
-    const spots = new Map(), G9 = 9, gk = (x, z) => Math.floor(x / G9) + ':' + Math.floor(z / G9);
-    for (let i = 0; i < pts.length; i += 2) spots.set(gk(pts[i], pts[i + 1]), 1);
-    let core = this.mobile ? 320 : 650;
-    for (const a of this.greens) {
-      let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
-      for (let i = 0; i < a.p.length; i += 2) { minx = Math.min(minx, a.p[i]); maxx = Math.max(maxx, a.p[i]); minz = Math.min(minz, a.p[i + 1]); maxz = Math.max(maxz, a.p[i + 1]); }
-      minx = Math.max(minx, -420); maxx = Math.min(maxx, 340); minz = Math.max(minz, -420); maxz = Math.min(maxz, 340);
-      if (minx >= maxx || minz >= maxz) continue;
-      for (let t = Math.ceil(((maxx - minx) * (maxz - minz)) / 190); t > 0 && core > 0; t--) {
-        const x = minx + r() * (maxx - minx), z = minz + r() * (maxz - minz);
-        if (spots.has(gk(x, z)) || !pointInRing(x, z, a.p) || (a.o || []).some((h) => pointInRing(x, z, h)) || this.hitsBuilding(x, z, 4.5)) continue;
-        spots.set(gk(x, z), 1); pts.push(x, z); core--;
-      }
-    }
+    // measured from the air: position and height of each tree, tallest first (tools/add_lidar.py)
+    const pts = d.trees;
     // ---- tidy: no trees on roads, in parking stalls or inside walls ----
     const bays = new Set(), stl = d.stalls || [];
     for (let i = 0; i < stl.length; i += 4) bays.add(Math.round(stl[i] / 3) + ':' + Math.round(stl[i + 1] / 3));
     const roadIdx = this.roadIndex();
     const kept = [];
     let moved = 0, dropped = 0;
-    for (let i = 0; i < pts.length; i += 2) {
+    for (let i = 0; i < pts.length; i += 3) {
       let x = pts[i], z = pts[i + 1];
+      if (this.mobile && i % 2 && pts[i + 2] < 9) continue; // phones: thin out the small ones
       const hit = roadIdx.nearest(x, z);
       if (hit && hit.d < hit.w / 2 + 0.8) {
         // a street tree mapped on the carriageway: move it to the curb on its side of the road
@@ -587,10 +557,10 @@ export class World {
       }
       if (bays.has(Math.round(x / 3) + ':' + Math.round(z / 3))) { dropped++; continue; }
       if (this.insideBuilding(x, z) || this.hitsBuilding(x, z, 1.6)) { dropped++; continue; }
-      kept.push(x, z);
+      kept.push(x, z, pts[i + 2]);
     }
     this.treeStats = { moved, dropped };
-    const n = kept.length / 2;
+    const n = kept.length / 3;
 
     // ---- the trees you see around Gainesville, mixed by a seeded random so the layout is stable ----
     const G = ['#4f8a3a', '#5d9a42', '#457d38'], ico = (r, sx, sy, sz) => new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz);
@@ -603,28 +573,37 @@ export class World {
     }
     const KINDS = [
       // live oak: short trunk, low spreading limbs, a wide dark crown
-      { w: 0.36, geo: merge([[cyl(0.3, 0.5, 3), TM(0, 1.5, 0), '#5b4a3c'], [cyl(0.12, 0.22, 3.6), TR(1.3, 3.5, 0, 0, -0.95), '#5b4a3c'], [cyl(0.12, 0.22, 3.6), TR(-1.3, 3.5, 0.3, 0.2, 0.95), '#5b4a3c'], [ico(2.9, 1.25, 0.72, 1.25), TM(0, 5.6, 0), G[2]], [ico(2.1, 1.2, 0.7, 1.1), TM(2.6, 4.8, 0.7), G[0]], [ico(2.1, 1.1, 0.7, 1.2), TM(-2.4, 4.9, -0.9), G[0]], [ico(1.8, 1.1, 0.7, 1.1), TM(0.3, 5.0, 2.5), G[1]]]) },
+      { geo: merge([[cyl(0.2, 0.33, 3), TM(0, 1.5, 0), '#5b4a3c'], [cyl(0.12, 0.22, 3.6), TR(1.3, 3.5, 0, 0, -0.95), '#5b4a3c'], [cyl(0.12, 0.22, 3.6), TR(-1.3, 3.5, 0.3, 0.2, 0.95), '#5b4a3c'], [ico(2.9, 1.25, 0.72, 1.25), TM(0, 5.6, 0), G[2]], [ico(2.1, 1.2, 0.7, 1.1), TM(2.6, 4.8, 0.7), G[0]], [ico(2.1, 1.1, 0.7, 1.2), TM(-2.4, 4.9, -0.9), G[0]], [ico(1.8, 1.1, 0.7, 1.1), TM(0.3, 5.0, 2.5), G[1]]]) },
       // laurel oak, sweetgum, maple: rounder and taller
-      { w: 0.26, geo: merge([[cyl(0.18, 0.3, 3.6), TM(0, 1.8, 0), '#6b5847'], [ico(2.3, 1, 1.15, 1), TM(0, 5.6, 0), G[1]], [ico(1.6, 1, 1, 1), TM(0.9, 7.2, 0.4), '#68a64a']]) },
+      { geo: merge([[cyl(0.13, 0.21, 3.6), TM(0, 1.8, 0), '#6b5847'], [ico(2.3, 1, 1.15, 1), TM(0, 5.6, 0), G[1]], [ico(1.6, 1, 1, 1), TM(0.9, 7.2, 0.4), '#68a64a']]) },
       // longleaf and slash pine: tall bare trunk with tufts at the top
-      { w: 0.24, geo: merge([[cyl(0.13, 0.27, 11.5), TM(0, 5.75, 0), '#7d5a44'], [ico(1.5, 1.2, 0.62, 1.2), TM(0.3, 11.8, 0), '#4c7d43'], [ico(1.25, 1.2, 0.6, 1.2), TM(-0.9, 10.5, 0.5), '#437339'], [ico(1.05, 1.2, 0.6, 1.2), TM(1.0, 9.8, -0.6), '#4c7d43'], [ico(0.8, 1, 0.8, 1), TM(0, 12.7, 0), '#5a8d4e']]) },
+      { geo: merge([[cyl(0.1, 0.19, 11.5), TM(0, 5.75, 0), '#7d5a44'], [ico(1.5, 1.2, 0.62, 1.2), TM(0.3, 11.8, 0), '#4c7d43'], [ico(1.25, 1.2, 0.6, 1.2), TM(-0.9, 10.5, 0.5), '#437339'], [ico(1.05, 1.2, 0.6, 1.2), TM(1.0, 9.8, -0.6), '#4c7d43'], [ico(0.8, 1, 0.8, 1), TM(0, 12.7, 0), '#5a8d4e']]) },
       // sabal palm, the state tree
-      { w: 0.14, geo: merge([[cyl(0.18, 0.22, 6.4), TM(0, 3.2, 0), '#8a7a66'], [ico(0.5, 1, 0.9, 1), TM(0, 6.4, 0), '#6f8f42'], ...fronds]) },
+      { geo: merge([[cyl(0.18, 0.22, 6.4), TM(0, 3.2, 0), '#8a7a66'], [ico(0.5, 1, 0.9, 1), TM(0, 6.4, 0), '#6f8f42'], ...fronds]) },
     ];
     const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
-    const pick = (v) => { let a = 0; for (let k = 0; k < KINDS.length; k++) { a += KINDS[k].w; if (v < a) return k; } return 0; };
+    // far away, a trunk and one or two blobs are enough
+    const low = (r, sx, sy, sz) => new THREE.IcosahedronGeometry(r, 0).scale(sx, sy, sz), pole = (r, h) => new THREE.CylinderGeometry(r, r, h, 3, 1, true);
+    const FAR = [
+      merge([[pole(0.4, 4), TM(0, 2, 0), '#5b4a3c'], [low(3.6, 1.35, 0.72, 1.35), TM(0, 5.2, 0), G[0]]]),
+      merge([[pole(0.26, 4), TM(0, 2, 0), '#6b5847'], [low(2.6, 1, 1.3, 1), TM(0, 6, 0), G[1]]]),
+      merge([[pole(0.22, 11), TM(0, 5.5, 0), '#7d5a44'], [low(1.8, 1.1, 1.1, 1.1), TM(0, 11.3, 0), '#48793f']]),
+      merge([[pole(0.2, 6.4), TM(0, 3.2, 0), '#8a7a66'], [low(1.9, 1.1, 0.4, 1.1), TM(0, 6.3, 0), '#6b9a45']]),
+    ];
     const rr = rng(5);
     // one instanced mesh per kind and 400 m tile, so off-screen and far-away trees cost nothing
-    const tiles = new Map(), TILE = 400;
+    const tiles = new Map(), TILE = 220;
     for (let i = 0; i < n; i++) {
-      const x = kept[i * 2], z = kept[i * 2 + 1];
-      let kind = pick(rr());
-      const sc = (kind === 0 ? 0.62 : 0.68) + rr() * rr() * 0.8;
-      if (kind === 0 && this.hitsBuilding(x, z, 5 * sc)) kind = 3; // no wide crowns poking through walls
+      const x = kept[i * 3], z = kept[i * 3 + 1], ht = kept[i * 3 + 2], v = rr();
+      // the survey gives the height; the kind is a fair guess from it
+      let kind = ht >= 19 ? (v < 0.6 ? 2 : 1) : ht >= 9 ? (v < 0.5 ? 0 : v < 0.86 ? 1 : 2) : v < 0.45 ? 1 : v < 0.75 ? 0 : 3;
+      if (kind === 0 && this.hitsBuilding(x, z, 5.5)) kind = ht > 12 ? 2 : 3; // no wide crowns poking through walls
+      const tallest = [7.7, 8.8, 13.3, 7.4][kind];
+      const sc = Math.min(1.9, Math.max(0.5, Math.pow(ht / tallest, 0.75)));
       const key = Math.floor(x / TILE) + ':' + Math.floor(z / TILE);
       let t = tiles.get(key);
       if (!t) tiles.set(key, (t = KINDS.map(() => [])));
-      t[kind].push([x, z, sc, 0.88 + rr() * 0.3, rr() * 6.28, rr()]);
+      t[kind].push([x, z, sc, ht / tallest / sc, rr() * 6.28, rr()]);
       this.addSolid(x, z, 0.34 * sc);
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
@@ -633,15 +612,15 @@ export class World {
       const [gx, gz] = key.split(':').map(Number);
       t.forEach((list, ki) => {
         if (!list.length) return;
-        const im = new THREE.InstancedMesh(KINDS[ki].geo, leafMat, list.length);
+        const near = new THREE.InstancedMesh(KINDS[ki].geo, leafMat, list.length);
         list.forEach(([x, z, sc, tall, rot, tone], i) => {
-          im.setMatrixAt(i, m.compose(pv.set(x, 0, z), q.setFromAxisAngle(up, rot), sv.set(sc, sc * tall, sc)));
-          im.setColorAt(i, c.setHSL(0.18 + tone * 0.12, 0.25, 0.78 + tone * 0.16));
+          near.setMatrixAt(i, m.compose(pv.set(x, 0, z), q.setFromAxisAngle(up, rot), sv.set(sc, sc * tall, sc)));
+          near.setColorAt(i, c.setHSL(0.18 + tone * 0.12, 0.25, 0.78 + tone * 0.16));
         });
-        im.castShadow = im.receiveShadow = true;
-        im.computeBoundingSphere();
-        this.group.add(im);
-        this.treeTiles.push([im, (gx + 0.5) * TILE, (gz + 0.5) * TILE]);
+        const far = new THREE.InstancedMesh(FAR[ki], leafMat, list.length);
+        far.instanceMatrix = near.instanceMatrix; far.instanceColor = near.instanceColor;
+        for (const im of [near, far]) { im.castShadow = im.receiveShadow = im === near; im.computeBoundingSphere(); im.visible = im === far; this.group.add(im); }
+        this.treeTiles.push([near, far, (gx + 0.5) * TILE, (gz + 0.5) * TILE]);
       });
     }
     this.treeCount = n;
@@ -799,8 +778,8 @@ export class World {
   }
 
   buildLabels() {
-    for (let i = 0; i < (this.mobile ? 6 : 10); i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true }));
+    for (let i = 0; i < (this.mobile ? 9 : 16); i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true }));
       s.visible = false;
       s.renderOrder = 11;
       this.group.add(s);
@@ -808,7 +787,7 @@ export class World {
     }
     this.poiLabels = [];
     for (let i = 0; i < (this.mobile ? 5 : 8); i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true }));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, depthTest: false, transparent: true }));
       s.visible = false;
       s.renderOrder = 12;
       this.group.add(s);
@@ -834,7 +813,19 @@ export class World {
 
   // -------- spatial queries --------
   // true when (x, z) is inside a building footprint (canopies and courtyards excluded)
-  insideBuilding(x, z) {
+  // Can (x, y, z) on building `self` be seen from the camera, over or between the others?
+  inSight(eye, x, y, z, self) {
+    const dx = x - eye.x, dy = y - eye.y, dz = z - eye.z, n = Math.floor(Math.hypot(dx, dz) / 4);
+    for (let i = 1; i < n; i++) {
+      const t = i / n, b = this.buildingAt(eye.x + dx * t, eye.z + dz * t);
+      if (b >= 0 && b !== self && this.bInfo[b].h > eye.y + dy * t) return false;
+    }
+    return true;
+  }
+
+  insideBuilding(x, z) { return this.buildingAt(x, z) >= 0; }
+
+  buildingAt(x, z) {
     if (!this.bGrid) {
       this.bGrid = new Map();
       this.data.buildings.forEach((b, i) => {
@@ -848,9 +839,9 @@ export class World {
     }
     for (const i of this.bGrid.get(Math.floor(x / 32) + ',' + Math.floor(z / 32)) || []) {
       const b = this.data.buildings[i];
-      if (pointInRing(x, z, b.p) && !(b.o || []).some((h) => pointInRing(x, z, h))) return true;
+      if (pointInRing(x, z, b.p) && !(b.o || []).some((h) => pointInRing(x, z, h))) return i;
     }
-    return false;
+    return -1;
   }
 
   forCells(x, z, r, fn) {
@@ -969,8 +960,8 @@ export class World {
     this.tileT = (this.tileT || 0) - dt;
     if (this.tileT <= 0) {
       this.tileT = 0.6;
-      const R = this.mobile ? 520 : 1000;
-      for (const [im, x, z] of this.treeTiles) im.visible = Math.hypot(x - player.x, z - player.z) < R;
+      const R = this.mobile ? 520 : 1000, N = this.mobile ? 150 : 260;
+      for (const [near, far, x, z] of this.treeTiles) { const e = Math.hypot(x - player.x, z - player.z); near.visible = e < N; far.visible = e >= N && e < R; }
     }
     // POI sprites bob, fade by distance
     const px = player.x, pz = player.z;
@@ -987,7 +978,7 @@ export class World {
     this.labelTimer -= dt;
     if (this.labelTimer <= 0) {
       this.labelTimer = 0.35;
-      this.refreshLabels(px, pz);
+      this.refreshLabels(px, pz, camera.position);
     }
     for (const s of [...this.labelPool, ...this.poiLabels]) {
       if (!s.visible) continue;
@@ -998,30 +989,49 @@ export class World {
     }
   }
 
-  refreshLabels(px, pz) {
+  refreshLabels(px, pz, eye) {
     if (!this.showLabels) { for (const s of [...this.labelPool, ...this.poiLabels]) s.visible = false; return; }
     const b = this.data.buildings;
     const near = [];
     for (const i of this.named) {
-      const bi = this.bInfo[i];
-      const d = Math.hypot(bi.cx - px, bi.cz - pz);
-      if (d < 160) near.push([d - (b[i].k === 'uni' ? 40 : 0), i, d]);
+      const n = b[i].n, bi = this.bInfo[i], major = MAJOR.test(n);
+      const reach = major ? 650 : b[i].d || b[i].k === 'res' ? 220 : 110;
+      if (Math.abs(bi.cx - px) > reach + 120 || Math.abs(bi.cz - pz) > reach + 120 || MINOR.test(n)) continue;
+      // the point of the outline closest to you, so the label is on the side you can see
+      let d = Infinity, x = 0, z = 0;
+      const p = b[i].p;
+      for (let q = 0, e = p.length - 2; q < p.length; e = q, q += 2) {
+        const dx = p[q] - p[e], dz = p[q + 1] - p[e + 1], l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0.12, Math.min(0.88, ((px - p[e]) * dx + (pz - p[e + 1]) * dz) / l2));
+        const X = p[e] + dx * t, Z = p[e + 1] + dz * t, D = Math.hypot(X - px, Z - pz);
+        if (D < d) { d = D; x = X; z = Z; }
+      }
+      if (d > reach || d < 5) continue; // right beside it, the card already names it
+      near.push([d - (major ? 300 : 0), n, d, x + (px - x) / d, z + (pz - z) / d, bi.h, b[i].k, i]);
     }
     near.sort((a, c) => a[0] - c[0]);
-    const seenNames = new Set();
+    const seenNames = new Set(), used = [];
     let k = 0;
-    for (const [, i, d] of near) {
+    for (const [, n, d, x, z, h, kind, bi] of near) {
       if (k >= this.labelPool.length) break;
-      if (d < 22) continue; // the HUD card already names the building you're beside
-      const name = b[i].n;
-      if (seenNames.has(name)) continue;
-      seenNames.add(name);
+      if (seenNames.has(n)) continue;
+      const tex = labelTexture(cleanName(n), null, kind === 'uni' ? '#d9480f' : '#64748b'), asp = tex.userData.w / tex.userData.h;
+      // on the wall when close, above the roof line further off
+      let y = Math.min(h + 2.5, 3.2 + d * 0.2);
+      // labels draw over trees, but never on the wall of another building standing in front
+      if (!this.inSight(eye, x, y, z, bi)) {
+        y = h + 2.5;
+        if (!this.inSight(eye, x, y, z, bi)) continue;
+      }
+      // skip a label that would sit on top of one already placed
+      const dir = Math.atan2(x - px, z - pz), up = Math.atan2(y - 2, d), half = 0.034 * asp;
+      if (used.some((u) => { let a = Math.abs(u[0] - dir); if (a > Math.PI) a = 2 * Math.PI - a; return a < half + u[2] && Math.abs(u[1] - up) < 0.07; })) continue;
+      used.push([dir, up, half]);
+      seenNames.add(n);
       const s = this.labelPool[k++];
-      const tex = labelTexture(cleanName(name), null, b[i].k === 'uni' ? '#d9480f' : '#64748b');
       if (s.material.map !== tex) { s.material.map = tex; s.material.needsUpdate = true; }
-      const bi = this.bInfo[i];
-      s.position.set(bi.cx, Math.min(bi.h, 45) + 3.2, bi.cz);
-      s.userData.aspect = tex.userData.w / tex.userData.h;
+      s.position.set(x, y, z);
+      s.userData.aspect = asp;
       s.userData.base = 1.8;
       s.visible = true;
     }
