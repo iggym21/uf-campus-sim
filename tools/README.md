@@ -19,6 +19,8 @@ done
 
 **4. Heights, roofs and trees.** `add_lidar.py` downloads the 2018 aerial survey itself (about 660 MB, first run only) into `lidar/`. It also needs `numpy`, `scipy`, `rasterio`, `laspy` and `lazrs`. Buildings finished after 2018 are not in the survey; set their heights in `NEWER` near the top of the script.
 
+`add_ground.py` then uses the same survey to tell grass from paving (`data/ground.webp`) and to place low planting. The best-known buildings are shaped by hand in `js/keybuildings.js`.
+
 **5. Build and check.**
 
 ```bash

@@ -12,3 +12,4 @@ python3 tools/add_campus.py "$UF" "$RAW" data/uf.json
 python3 tools/refine_pois.py "$RAW/address.parquet" data
 python3 tools/add_buses.py "$GTFS" data
 python3 tools/add_lidar.py "$4" data/uf.json
+python3 tools/add_ground.py "$4" data/uf.json data/ground.webp

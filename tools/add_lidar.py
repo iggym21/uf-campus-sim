@@ -171,8 +171,11 @@ def main_angle(p):
     return ang
 
 
-def flat(ring):
+def flat(ring, hole=False):
+    """Outlines run one way round and holes the other, so that walls face outwards."""
     c = list(ring.coords)[:-1]
+    if ring.is_ccw == hole:
+        c.reverse()
     return [round(v, 1) for xy in c for v in xy]
 
 
@@ -279,7 +282,7 @@ def main(where, out):
                 continue
             t = {'p': flat(g.exterior), 'm': b['h'], **roof_of(m, g)}
             if g.interiors:
-                t['o'] = [flat(r) for r in g.interiors]
+                t['o'] = [flat(r, True) for r in g.interiors]
             if t['h'] > t['m'] + 1:
                 tiers.append(t)
         if tiers:

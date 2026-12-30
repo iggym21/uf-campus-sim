@@ -293,10 +293,19 @@ function buildSculptures(group, data, solid) {
   }
   rock.computeVertexNormals();
   P.push([rock, T(-50, 1.05, -29, 0.5), '#a3927a'], [C(2.3, 2.4, 0.18, 24), T(-50, 0.09, -29), '#cfc6b6']); solid(-50, -29, 1.7);
-  // "French Fries" (Alachua): a stack of bent yellow beams beside Marston Science Library
-  const fr = (lx, lz, len, rx, rz, ry) => P.push([B(0.75, len, 0.75), TR(-104 + lx, len * 0.42, 92 + lz, rx, ry, rz), '#e8b31c']);
-  fr(-1.6, 0, 7.4, 0.15, 0.34, 0.2); fr(1.4, 0.6, 8.2, -0.12, -0.3, 0.5); fr(0.2, -1.3, 7.8, 0.32, 0.05, 0.1); fr(-0.4, 1.6, 6.6, -0.36, 0.16, 0.8); fr(1.9, -1.1, 6.2, 0.28, -0.42, 0.3); fr(-2.4, 1.2, 5.6, -0.2, 0.5, 0); fr(0.5, 0.2, 8.6, 0.04, -0.1, 0.6);
-  solid(-104, 92, 2.4);
+  // "French Fries" (Alachua): two clusters of yellow beams that lean together into a gateway on
+  // the walk up to Marston. Beams are given end to end: a = across the walk, b = along it, y = up.
+  const spot = ([a, y, b]) => new THREE.Vector3(-103 + (a + b) * Math.SQRT1_2, y, 91 + (a - b) * Math.SQRT1_2), UP = new THREE.Vector3(0, 1, 0);
+  const beam = (p, q) => {
+    const v = spot(p), w = spot(q), d = w.clone().sub(v), len = d.length();
+    P.push([B(0.42, len, 0.42), new THREE.Matrix4().compose(v.add(w).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(UP, d.normalize()), new THREE.Vector3(1, 1, 1)), '#e8b31c']);
+  };
+  beam([-5.4, 0, 0.4], [0.5, 5.9, 0]); beam([5.4, 0, -0.4], [-0.6, 5.4, 0.2]); // the arch
+  for (const e of [-1, 1]) {
+    beam([e * 4.4, 0.6, 0.3], [e * 5.4, 9, 1.1]); beam([e * 4.1, 0.5, -0.4], [e * 3.5, 8, -1]); beam([e * 4.6, 0.8, 0], [e * 6.3, 7, -0.7]);
+    beam([e * 2.2, 0, 0.9], [e * 6, 3.9, -0.6]); beam([e * 6.6, 0, 0.8], [e * 3, 3.4, -0.7]); beam([e * 4.4, 0, -2], [e * 4.2, 3.2, 1.4]);
+    const c = spot([e * 4.4, 0, 0]); solid(c.x, c.z, 1.5);
+  }
   gator(P, -614, 0, 0, 1.25, '#4c5e43'); solid(-614, 0, 1.8);
   gator(P, 267, -303, 0.6, 1.1, '#5b6e4c'); solid(267, -303, 1.6);
   gator(P, -1249, 359, 0.3, 0.9, '#5b6e4c');

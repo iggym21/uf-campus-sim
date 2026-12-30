@@ -177,11 +177,77 @@ export function landmarkTexture(style) {
       for (const y of [0, 74, 112, 186]) x.fillRect(ox + 26, y, 92, 3);
       x.fillStyle = '#e4dccb'; x.fillRect(ox + 26, 100, 92, 12); x.fillRect(ox + 26, 212, 92, 12);
     }
-  } else if (style === 'fins') {
-    // Malachowsky Hall: glass behind slim white vertical fins
-    glass(0, 0, W, H, '#5b7da1');
-    x.fillStyle = '#eceae5'; x.fillRect(0, 98, W, 14); x.fillRect(0, 210, W, 14);
-    for (let i = 0; i < 16; i++) { x.fillStyle = '#f2f0eb'; x.fillRect(i * 16 + 2, 0, 6, H); x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(i * 16 + 8, 0, 2, H); }
+  } else if (style === 'ribbon') {
+    // Marston, Computer Sciences: warm brick, long dark windows set in bronze
+    brick(x, 0, 0, W, H, '#b06a4e');
+    for (let fy = 0; fy < 2; fy++) {
+      const oy = fy * 112;
+      x.fillStyle = '#4a342b'; x.fillRect(0, oy + 16, W, 48);
+      for (let i = 0; i < 6; i++) { x.fillStyle = i % 3 ? '#27333f' : '#33424f'; x.fillRect(i * 42.7 + 2, oy + 25, 38.7, 32); x.fillStyle = 'rgba(150,180,205,0.25)'; x.fillRect(i * 42.7 + 2, oy + 45, 38.7, 12); }
+      x.fillStyle = 'rgba(0,0,0,0.3)'; x.fillRect(0, oy + 25, W, 5);
+      x.fillStyle = 'rgba(0,0,0,0.12)'; x.fillRect(0, oy + 64, W, 3);
+    }
+  } else if (style === 'brickplain') {
+    brick(x, 0, 0, W, H, '#a55e47');
+  } else if (style === 'arcade') {
+    // deep shade behind brick piers
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1d1a19'); g.addColorStop(1, '#4b4541');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#6f4638'; x.fillRect(0, 150, W, 56);
+    x.fillStyle = '#d5cdbd'; x.fillRect(0, 0, W, 20);
+    brick(x, 0, 0, 74, H, '#a55e47'); x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(74, 20, 10, H);
+  } else if (style === 'seam') {
+    // black standing-seam metal
+    x.fillStyle = '#33373b'; x.fillRect(0, 0, W, H);
+    for (let i = 0; i < 16; i++) { x.fillStyle = `rgba(150,160,172,${0.05 + (i * 7 % 5) * 0.03})`; x.fillRect(i * 16, 0, 16, H); x.fillStyle = '#17191b'; x.fillRect(i * 16, 0, 2, H); x.fillStyle = 'rgba(255,255,255,0.14)'; x.fillRect(i * 16 + 2, 0, 1, H); }
+    x.fillStyle = '#17191b'; x.fillRect(0, 160, W, 4);
+  } else if (style === 'reitz') {
+    // from the top: concrete, tall glass, concrete band with offices, open colonnade
+    x.fillStyle = '#c6c2b9'; x.fillRect(0, 0, W, H); noise(x, W, H, 1500, 0.05);
+    glass(0, 16, W, 88, '#6f93b0');
+    x.fillStyle = '#4c5157'; for (let i = 0; i <= 8; i++) x.fillRect(i * 32 - 1, 16, 2, 88); for (const y of [16, 44, 74, 102]) x.fillRect(0, y, W, 2);
+    x.fillStyle = '#23303a'; x.fillRect(0, 122, W, 24); x.fillStyle = '#7b7f83'; for (let i = 0; i < 8; i++) x.fillRect(i * 32, 122, 2, 24);
+    const g = x.createLinearGradient(0, 168, 0, H); g.addColorStop(0, '#2b2622'); g.addColorStop(1, '#6b625a');
+    x.fillStyle = g; x.fillRect(0, 168, W, 56);
+    x.fillStyle = '#8a5443'; x.fillRect(100, 172, 24, 48); x.fillRect(186, 172, 18, 44);
+  } else if (style === 'gothic') {
+    // Library West's 2006 front: dark red brick, tall windows in stone frames
+    brick(x, 0, 0, W, H, '#8e4337');
+    for (let i = 0; i < 2; i++) {
+      const ox = i * 128 + 34;
+      x.fillStyle = '#ddd3c0'; x.fillRect(ox - 7, 20, 74, 126); x.fillRect(ox - 7, 160, 74, 54);
+      glass(ox, 27, 60, 54, '#2f4152'); glass(ox, 94, 60, 46, '#2f4152'); glass(ox, 166, 60, 42, '#2f4152');
+      x.fillStyle = '#ddd3c0'; x.fillRect(ox + 27, 20, 6, 194);
+    }
+    x.fillStyle = '#ddd3c0'; x.fillRect(0, 150, W, 5);
+  } else if (style === 'slits') {
+    // the 1967 stacks: brick with narrow full-height windows between pale fins
+    brick(x, 0, 0, W, H, '#a0523f');
+    for (let i = 0; i < 4; i++) { x.fillStyle = '#d9d2c4'; x.fillRect(i * 64 + 18, 12, 28, H - 24); glass(i * 64 + 25, 16, 14, H - 32, '#2f4152'); }
+  } else if (style === 'glass') {
+    glass(0, 0, W, H, '#3f6079'); x.fillStyle = 'rgba(15,30,45,0.35)'; x.fillRect(0, 0, W, H);
+    x.fillStyle = '#c9ced2'; for (let i = 0; i < 6; i++) x.fillRect(i * 42.7, 0, i ? 2 : 4, H); for (const y of [0, 74, 112, 186]) x.fillRect(0, y, W, 3);
+  } else if (style === 'facet') {
+    // Malachowsky Hall: folded metal panels, about one in three with a slanted dark window
+    const n = 6, m = 6, pw = W / n, ph = H / m;
+    for (let r = 0; r < m; r++) for (let q = 0; q < n; q++) {
+      const ox = q * pw, oy = r * ph, s = (q * 7 + r * 11 + q * r * 3) % 6;
+      x.fillStyle = ['#a9aeb2', '#b9bdc0', '#9fa5aa', '#c3c7c9', '#b0b5b9', '#b5babd'][s]; x.fillRect(ox, oy, pw, ph);
+      x.fillStyle = 'rgba(255,255,255,0.22)'; x.beginPath(); x.moveTo(ox, oy); x.lineTo(ox + pw, oy); x.lineTo(ox + (s % 2 ? 0 : pw), oy + ph); x.fill();
+      if (s === 1 || s === 4) { x.fillStyle = '#22384f'; x.beginPath(); if (s === 1) { x.moveTo(ox + 3, oy + 3); x.lineTo(ox + pw * 0.3, oy + 3); x.lineTo(ox + pw * 0.75, oy + ph - 3); x.lineTo(ox + 3, oy + ph - 3); } else { x.moveTo(ox + pw - 3, oy + 3); x.lineTo(ox + pw * 0.7, oy + 3); x.lineTo(ox + pw * 0.25, oy + ph - 3); x.lineTo(ox + pw - 3, oy + ph - 3); } x.fill(); }
+      x.fillStyle = 'rgba(40,50,60,0.45)'; x.fillRect(ox, oy, 1, ph); x.fillRect(ox, oy, pw, 1.5);
+    }
+  } else if (style === 'bridge') {
+    x.fillStyle = '#1f1a18'; x.fillRect(0, 0, W, H); x.fillStyle = '#5a4034'; x.fillRect(0, 0, W, 70); x.fillStyle = '#9a7b52'; x.fillRect(0, 70, W, 6);
+  } else if (style === 'beaty') {
+    // Beaty Towers: brick panels in a grid of cream concrete
+    brick(x, 0, 0, W, H, '#a5604c');
+    x.fillStyle = '#d9d4c4';
+    for (let i = 0; i < 2; i++) { x.fillRect(i * 128, 0, 13, H); x.fillRect(0, i * 112, W, 15); }
+    x.fillStyle = 'rgba(0,0,0,0.3)'; for (let i = 0; i < 2; i++) x.fillRect(0, i * 112 + 15, W, 4);
+  } else if (style === 'beatystrip') {
+    x.fillStyle = '#d9d4c4'; x.fillRect(0, 0, W, H); noise(x, W, H, 1500, 0.04);
+    for (let i = 0; i < 2; i++) { x.fillStyle = '#2b3640'; x.fillRect(14, i * 112 + 30, 60, 34); x.fillRect(W - 74, i * 112 + 30, 60, 34); x.fillStyle = 'rgba(0,0,0,0.12)'; x.fillRect(0, i * 112, W, 2); }
   } else if (style === 'stadium') {
     // brick piers with open concourses between them
     x.fillStyle = '#2b3037'; x.fillRect(0, 0, W, H);

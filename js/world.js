@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { buildRoadMarkings } from './markings.js';
 import { merge, T as TM } from './geo.js';
+import { KEY, breezeway } from './keybuildings.js';
 import { StreetLife } from './street.js';
 import { ParkedCars } from './parked.js';
 import { BusFleet, buildStops } from './buses.js';
@@ -112,7 +113,7 @@ function offsetRing(ring, d) {
   const n = ring.length / 2;
   let a2 = 0;
   for (let i = 0; i < n; i++) { const j = (i + 1) % n; a2 += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1]; }
-  const sgn = a2 > 0 ? -1 : 1;
+  const sgn = a2 > 0 ? 1 : -1; // outwards, whichever way the ring runs
   const out = [];
   for (let i = 0; i < n; i++) {
     const p = (i - 1 + n) % n, q = (i + 1) % n;
@@ -143,7 +144,6 @@ const LANDMARKS = [
   [/^(Weil Hall|Williamson|McCarty Hall|Little Hall$|Turlington|Carleton|J\. Wayne Reitz|Rhines|Rinker|Weimer|Music Building|Marston|Library West|Grinter|Frazier|Reed Lab|Sisler|Bartram|Carr Hall|Fine Arts|Materials Eng|MAE-|Food Science|Bruton|105 Class|Jennings|Hume|Lakeside|Springs|Keys|Larsen|Benton|New Engineering|Black Hall)/i, 'midbrick'],
   [/^(Computer Sciences|Antevy|Communicore|Dental|Bryant Space|Nuclear Sci|Beaty|Physics|New Physics|UF Health Shands Hosp|Chemistry Lab|Biomedical)/i, 'concrete'],
   [/(Wertheim|Harrell|Hernandez|Clinical & Trans|Cancer & Genetics|Nanoscale|Student Recreation|Emerson Alumni|Heavener Football|Honors|Health Shands Cancer|Heart & Vascular|Health Science)/i, 'brickglass'],
-  [/^Malachowsky/i, 'fins'],
   [/Garage/i, 'garage'],
 ];
 const WHITE = new THREE.Color(0.97, 0.97, 0.97);
@@ -222,6 +222,110 @@ function ringArea(r) {
   return Math.abs(a / 2);
 }
 
+// The measured ground (tools/add_ground.py): red = lawn or paving, green = how light it is, blue = tree shade
+async function loadSurface(mobile) {
+  try {
+    const img = new Image();
+    img.src = 'data/ground.webp';
+    await img.decode();
+    let src = img;
+    if (mobile) {
+      src = document.createElement('canvas');
+      src.width = 2048; src.height = Math.round((2048 * img.height) / img.width);
+      src.getContext('2d').drawImage(img, 0, 0, src.width, src.height);
+    }
+    const t = new THREE.Texture(src);
+    t.anisotropy = 8;
+    t.needsUpdate = true;
+    return t;
+  } catch (e) { return null; } // the drawn lawns are used instead
+}
+
+function paintGround(mat, surface, [x0, z0, x1, z1]) {
+  const grass = groundTexture('grass'), slab = groundTexture('concrete');
+  mat.color.set('#ffffff');
+  mat.map = null;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uSurf: { value: surface }, uGrass: { value: grass }, uSlab: { value: slab }, uBox: { value: new THREE.Vector4(x0, z0, x1 - x0, z1 - z0) } });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGr;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGr = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vGr; uniform sampler2D uSurf, uGrass, uSlab; uniform vec4 uBox;`)
+      .replace('#include <color_fragment>', `
+      vec2 st = (vGr - uBox.xy) / uBox.zw;
+      vec3 sf = texture2D(uSurf, vec2(st.x, 1.0 - st.y)).rgb;
+      float inside = step(0.0, st.x) * step(st.x, 1.0) * step(0.0, st.y) * step(st.y, 1.0);
+      sf = mix(vec3(1.0, 0.8, 0.2), sf, inside);
+      float w = max(fwidth(sf.r) * 0.8, 0.06);
+      float lawn = smoothstep(0.5 - w, 0.5 + w, sf.r);
+      vec3 g1 = texture2D(uGrass, vGr / 7.0).rgb * mix(vec3(1.0), texture2D(uGrass, vGr / 31.0).rgb, 0.5);
+      // drier where the survey is dull, lush where it is bright, leaf litter under dense trees
+      vec3 turf = mix(vec3(0.24, 0.30, 0.10), vec3(0.20, 0.42, 0.10), smoothstep(0.55, 0.95, sf.g));
+      turf = mix(vec3(0.20, 0.135, 0.075), turf, smoothstep(0.3, 0.52, sf.g)); // mulch
+      turf = mix(turf, vec3(0.20, 0.20, 0.085), sf.b * 0.55);
+      vec3 pave = mix(vec3(0.20, 0.20, 0.21), vec3(0.66, 0.62, 0.55), smoothstep(0.35, 0.72, sf.g));
+      pave *= texture2D(uSlab, vGr / 3.0).rgb * mix(1.0, 0.82, sf.b);
+      diffuseColor.rgb = mix(pave, turf * g1, lawn);
+      // a worn edge where grass meets paving
+      diffuseColor.rgb *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.32, abs(sf.r - 0.5))) * inside;`);
+  };
+}
+
+// What a hand-made building is put together from (see keybuildings.js)
+function buildKit(ch) {
+  const pos = (r) => { let a = 0; for (let i = 0, n = r.length; i < n; i += 2) { const j = (i + 2) % n; a += r[i] * r[j + 1] - r[j] * r[i + 1]; } return a >= 0 ? r : reverseRing(r); };
+  const col = (c) => (c ? new THREE.Color(c) : WHITE);
+  const quad = (acc, p, uv, n, c) => { for (const i of [0, 1, 2, 0, 2, 3]) { acc.p.push(...p[i]); acc.n.push(...n); acc.uv.push(...uv[i]); acc.c.push(c.r, c.g, c.b); } };
+  const acc = (style) => (ch.walls['lm_' + style] ||= new Acc());
+  const k = {
+    flip: (r) => reverseRing(pos(r)),
+    grow: (r, d) => offsetRing(pos(r), d),
+    cap: (r, y, c, holes) => addCap(ch.roof, r, holes, y, 6, c),
+    plain: (r, y0, y1, c) => addWalls(ch.roof, r === undefined ? [] : r, y0, y1, c, 0, 7, 0, false),
+    pitched: (r, tops, y, rise, c) => addPitched(ch.roof, r, tops, y, rise, c),
+    wall(style, ring, y0, y1, { u = 8, v = 7, color } = {}) {
+      const r = pos(ring), A = acc(style), c = col(color);
+      let along = 0;
+      for (let i = 0; i < r.length; i += 2) {
+        const j = (i + 2) % r.length, ax = r[i], az = r[i + 1], bx = r[j], bz = r[j + 1], len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.05) continue;
+        const n = [(bz - az) / len, 0, -(bx - ax) / len], u0 = along / u, u1 = (along + len) / u, v1 = (y1 - y0) / v;
+        along += len;
+        quad(A, [[ax, y0, az], [ax, y1, az], [bx, y1, bz], [bx, y0, bz]], [[u0, 0], [u0, v1], [u1, v1], [u1, 0]], n, c);
+      }
+    },
+    under(r, y, c) { // a ceiling seen from below
+      const t = new Acc(), R = ch.roof;
+      addCap(t, r, null, y, 6, c);
+      for (let i = 0; i < t.p.length; i += 9) for (const q of [0, 6, 3]) {
+        const e = i + q, m = e / 3;
+        R.p.push(t.p[e], t.p[e + 1], t.p[e + 2]); R.n.push(0, -1, 0); R.uv.push(t.uv[m * 2], t.uv[m * 2 + 1]); R.c.push(t.c[e], t.c[e + 1], t.c[e + 2]);
+      }
+    },
+    // a gable end facing north at z, with its roof running back `depth`
+    gable(x0, x1, z, y, rise, depth, tile) {
+      const A = acc('brickplain'), x = (x0 + x1) / 2, z1 = z + depth;
+      for (const [q, uv] of [[[x0, y, z], [x0, y]], [[x, y + rise, z], [x, y + rise]], [[x1, y, z], [x1, y]]]) { A.p.push(...q); A.n.push(0, 0, -1); A.uv.push(uv[0] / 8, uv[1] / 7); A.c.push(1, 1, 1); }
+      const l = Math.hypot(rise, x - x0), a = rise / l, b = (x - x0) / l, o = 0.4, dy = (o * rise) / (x - x0), stone = new THREE.Color('#ddd3c0');
+      quad(ch.roof, [[x0 - o, y - dy, z - 0.3], [x0 - o, y - dy, z1], [x, y + rise, z1], [x, y + rise, z - 0.3]], [[0, 0], [2, 0], [2, 1], [0, 1]], [-a, b, 0], tile);
+      quad(ch.roof, [[x, y + rise, z - 0.3], [x, y + rise, z1], [x1 + o, y - dy, z1], [x1 + o, y - dy, z - 0.3]], [[0, 0], [2, 0], [2, 1], [0, 1]], [a, b, 0], tile);
+      for (const [p, e] of [[x0 - o, -1], [x1 + o, 1]]) { // stone coping up each slope
+        const s = [[p, y - dy, z - 0.31], [x, y + rise, z - 0.31], [x, y + rise - 0.75, z - 0.31], [p, y - dy - 0.75, z - 0.31]];
+        quad(ch.roof, e < 0 ? s : [s[1], s[0], s[3], s[2]], [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 0, -1], stone);
+      }
+    },
+    arch(x, z, w, y0, y1) { // tall arched window in a stone surround, facing north
+      const put = (W, a, b, zz, A, c, tex) => {
+        const pts = [[-W / 2, a], [-W / 2, b - W * 0.22], [-W * 0.36, b - W * 0.07], [0, b], [W * 0.36, b - W * 0.07], [W / 2, b - W * 0.22], [W / 2, a]];
+        for (let i = 1; i < pts.length - 1; i++) for (const q of [pts[0], pts[i], pts[i + 1]]) { A.p.push(x + q[0], q[1], zz); A.n.push(0, 0, -1); A.uv.push(q[0] / tex, q[1] / tex); A.c.push(c.r, c.g, c.b); }
+      };
+      put(w + 0.9, y0 - 0.8, y1 + 0.45, z, ch.roof, new THREE.Color('#ddd3c0'), 6);
+      put(w, y0, y1, z - 0.05, acc('glass'), WHITE, 8);
+    },
+  };
+  return k;
+}
+
 export class World {
   constructor(scene, data, { mobile = false } = {}) {
     this.scene = scene;
@@ -276,10 +380,10 @@ export class World {
     const gtex = groundTexture('concrete').clone();
     gtex.needsUpdate = true;
     gtex.repeat.set(gw / 6, gh / 6);
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(gw, gh).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: '#a9b98c', map: gtex, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }),
-    );
+    const groundMat = new THREE.MeshStandardMaterial({ color: '#a9b98c', map: gtex, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+    const surface = await loadSurface(this.mobile);
+    if (surface) paintGround(groundMat, surface, d.bounds);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh).rotateX(-Math.PI / 2), groundMat);
     ground.position.set((bx0 + bx1) / 2, 0, (bz0 + bz1) / 2);
     ground.receiveShadow = true;
     this.group.add(ground);
@@ -294,7 +398,8 @@ export class World {
     const areaY = { green: 0.02, pitch: 0.025, paved: 0.03, water: 0.028, pool: 0.035, lot: 0.032 };
     this.greens = [];
     for (const a of d.areas) {
-      addCap(areaAcc[a.c], a.p, a.o, areaY[a.c], a.c === 'paved' ? 4 : 8);
+      // lawns and plazas come from the measured surface when it has loaded
+      if (!surface || (a.c !== 'green' && a.c !== 'paved')) addCap(areaAcc[a.c], a.p, a.o, areaY[a.c], a.c === 'paved' ? 4 : 8);
       if (a.c === 'green') this.greens.push(a);
     }
     const areaMat = {
@@ -343,6 +448,7 @@ export class World {
       this.group.add(m);
     }
     // lane lines, centre lines, stop and yield lines
+    this.buildSteps();
     this.markings = buildRoadMarkings(d);
     this.group.add(this.markings);
     await tick();
@@ -370,6 +476,7 @@ export class World {
       if (b.fc) { const hsl = {}; col.getHSL(hsl); col.setHSL(hsl.h, Math.min(hsl.s, 0.55), Math.max(0.28, Math.min(0.86, hsl.l))); }
       else col.offsetHSL(0, 0, (r() - 0.5) * 0.06);
       const roofCol = safeColor(b.rc, (ROOF[b.k] || ROOF.gen)[(r() * 3) | 0]);
+      { const q = {}; roofCol.getHSL(q); roofCol.setHSL(q.h, Math.min(q.s, 0.45), Math.max(0.12, q.l)); } // some map tags are pure blue or red
       let cx = 0, cz = 0;
       const n = b.p.length / 2;
       for (let j = 0; j < n; j++) { cx += b.p[j * 2]; cz += b.p[j * 2 + 1]; }
@@ -383,7 +490,8 @@ export class World {
         this.named.push(i);
         continue;
       }
-      if (b.cp) {
+      if (b.cp && !b.n && Math.hypot(cx + 87, cz - 75) < 4) breezeway(b, buildKit(ch));
+      else if (b.cp) {
         // canopy: thin roof on posts, walk-through
         const y = Math.max(2.8, h);
         addCap(ch.roof, b.p, b.o, y, 6, roofCol);
@@ -407,6 +515,8 @@ export class World {
           }
         }
       } else {
+        if (KEY[b.ab]) KEY[b.ab](b, buildKit(ch));
+        else {
         const uOff = r() * 8;
         const lm = b.s ? [null, b.s] : b.n ? LANDMARKS.find(([re]) => re.test(b.n)) : null;
         const known = b.n ? COLORS.find(([re]) => re.test(b.n)) : null;
@@ -450,6 +560,7 @@ export class World {
           addCap(ch.roof, off, [b.p], top, 6, cc);
         }
         if (y0 > 0.5) addCap(ch.roof, b.p, b.o, y0, 6, col); // underside of overhang (approx)
+        }
         if (y0 < 3) {
           const rings = [b.p, ...(b.o || [])];
           for (const rg of rings) {
@@ -470,7 +581,7 @@ export class World {
     for (const [, c] of chunks) for (const k in c.walls) styles.add(k);
     for (const k of styles) {
       const map = k.startsWith('lm_') ? landmarkTexture(k.slice(3)) : k.startsWith('gf_') ? groundFloorTexture(k.slice(3)) : facadeTexture(k);
-      const glassy = k === 'com' || k === 'lm_fins';
+      const glassy = k === 'com' || k === 'lm_glass';
       const m = new THREE.MeshStandardMaterial({
         map, bumpMap: map, bumpScale: 1.2, vertexColors: true,
         roughness: glassy ? 0.3 : 0.85, metalness: glassy ? 0.3 : 0.0, envMap: glassy ? window.__envMap : null, envMapIntensity: 0.9,
@@ -509,6 +620,7 @@ export class World {
     // ---------- trees ----------
     progress(0.75, 'Growing trees');
     this.buildTrees();
+    this.buildShrubs();
     await tick();
     progress(0.82, 'Lighting streets');
     this.street = new StreetLife(this, this.mobile);
@@ -531,6 +643,51 @@ export class World {
     this.tower = buildLandmarks(this.group, d, (x, z, r) => this.addSolid(x, z, r));
     this.ready = true;
     progress(1, 'Ready');
+  }
+
+  // Outdoor stairs: pale treads with a dark edge, and a handrail down each side of the longer ones
+  buildSteps() {
+    const treads = [], rails = [], tone = '#cfc8ba';
+    const box = (w, h, l) => new THREE.BoxGeometry(w, h, l);
+    for (const r of this.data.roads) {
+      if (r.c !== 'steps') continue;
+      for (let i = 2; i < r.p.length; i += 2) {
+        const ax = r.p[i - 2], az = r.p[i - 1], dx = r.p[i] - ax, dz = r.p[i + 1] - az, len = Math.hypot(dx, dz);
+        if (len < 0.8) continue;
+        const yaw = Math.atan2(dx, dz), n = Math.min(60, Math.floor(len / 0.42)), at = (t, side) => [ax + dx * t + (dz / len) * side, az + dz * t - (dx / len) * side];
+        for (let k = 0; k < n; k++) {
+          const [x, z] = at((k + 0.5) / n, 0);
+          treads.push([box(2.6, 0.03, (len / n) * 0.7), TM(x, 0.085, z, yaw), k % 2 ? tone : '#dcd6c9']);
+        }
+        if (len < 2) continue;
+        for (const side of [-1.35, 1.35]) {
+          const [mx, mz] = at(0.5, side);
+          rails.push([box(0.05, 0.05, len), TM(mx, 0.95, mz, yaw), '#3b4048']);
+          for (const t of [0.02, 0.98]) { const [x, z] = at(t, side); rails.push([box(0.05, 0.95, 0.05), TM(x, 0.475, z), '#3b4048']); }
+        }
+      }
+    }
+    if (!treads.length) return;
+    const m = new THREE.Mesh(merge([...treads, ...rails]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+    m.receiveShadow = true;
+    this.group.add(m);
+  }
+
+  // Beds and hedges, where the survey found low planting
+  buildShrubs() {
+    const q = this.data.shrubs || [], n = q.length / 3;
+    if (!n) return;
+    const geo = merge([[new THREE.IcosahedronGeometry(0.75, 1).scale(1.1, 0.75, 1.1), TM(0, 0.5, 0), '#4f8238'], [new THREE.IcosahedronGeometry(0.5, 0).scale(1, 0.8, 1), TM(0.5, 0.42, 0.3), '#5f9440']]);
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), n);
+    const m = new THREE.Matrix4(), rot = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(), r = rng(41);
+    for (let i = 0; i < n; i++) {
+      const h = Math.min(2, q[i * 3 + 2]), w = 0.8 + r() * 0.5;
+      im.setMatrixAt(i, m.compose(new THREE.Vector3(q[i * 3], 0, q[i * 3 + 1]), rot.setFromAxisAngle(up, r() * 6.28), new THREE.Vector3(w, h / 1.06, w)));
+      im.setColorAt(i, c.setHSL(0.2 + r() * 0.12, 0.3, 0.75 + r() * 0.2));
+    }
+    im.castShadow = !this.mobile; im.receiveShadow = true;
+    im.frustumCulled = false;
+    this.group.add(im);
   }
 
   buildTrees() {
