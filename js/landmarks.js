@@ -92,6 +92,9 @@ const rim = (i) => { // height of the top row: tallest on the west and east side
 export function prepareLandmarks(data) {
   if (data._landmarks) return;
   data._landmarks = true;
+  // sculptures modelled below don't need the generic statue as well
+  const done = [[-50, -29], [-104, 92], [-614, 0], [267, -303], [-1249, 359], [-655, -141], [115, -178], [-591, -386]];
+  data.furn = (data.furn || []).filter((f) => f[0] !== 'a' || !done.some(([x, z]) => Math.hypot(f[1] - x, f[2] - z) < 7));
   const st = data.buildings.find((b) => b.ab === 'STA');
   if (st) {
     GATES.forEach((g, k) => {
